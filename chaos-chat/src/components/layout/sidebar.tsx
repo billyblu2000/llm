@@ -5,12 +5,7 @@ import { Plus, MessageSquare, Trash2, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
-
-export interface ChatSession {
-  id: string;
-  title: string;
-  createdAt: Date;
-}
+import { ChatSession } from "@/store/chat";
 
 interface SidebarProps {
   sessions: ChatSession[];
@@ -99,7 +94,7 @@ export function Sidebar({
                     variant="ghost"
                     size="icon"
                     className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                    onClick={(e) => {
+                    onClick={(e: React.MouseEvent) => {
                       e.stopPropagation();
                       onDeleteSession(session.id);
                     }}

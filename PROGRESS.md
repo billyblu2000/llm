@@ -32,27 +32,27 @@
 
 ### 2.1 状态管理配置
 
-- [ ] 安装 `zustand`
-- [ ] 创建 `useSettingsStore`，用于存储 API Key、BaseURL、当前选中的 Model
-- [ ] 实现 API Key 仅存储在 LocalStorage 的逻辑 (Persist middleware)
+- [x] 安装 `zustand`
+- [x] 创建 `useSettingsStore`，用于存储 API Key、BaseURL、当前选中的 Model
+- [x] 实现 API Key 仅存储在 LocalStorage 的逻辑 (Persist middleware)
 
 ### 2.2 后端 API 路由 (Route Handler)
 
-- [ ] 创建 `app/api/chat/route.ts`
-- [ ] 使用 Vercel AI SDK 的 `streamText` 和 `createOpenAI`
-- [ ] 读取前端传来的 API Key 发起请求（支持 SiliconFlow 的 BaseURL）
+- [x] 创建 `app/api/chat/route.ts`
+- [x] 使用 Vercel AI SDK 的 `streamText` 和 `createOpenAI`
+- [x] 读取前端传来的 API Key 发起请求（支持 SiliconFlow 的 BaseURL）
 
 ### 2.3 前端对话交互
 
-- [ ] 在聊天组件中使用 `useChat` hook
-- [ ] 实现消息列表渲染：User (右侧) vs AI (左侧)
-- [ ] 实现 Markdown 渲染 (`react-markdown`, `remark-gfm`, `rehype-highlight`)，包含代码高亮
+- [x] 在聊天组件中使用 `useChat` hook
+- [x] 实现消息列表渲染：User (右侧) vs AI (左侧)
+- [x] 实现 Markdown 渲染 (`react-markdown`, `remark-gfm`, `rehype-highlight`)，包含代码高亮
 
 ### 2.4 设置模态框
 
-- [ ] 实现 Settings Dialog
-- [ ] 允许用户修改 API Key、Base URL、Model Name
-- [ ] 允许用户定义 System Prompt 模板（保存在 LocalStorage 暂用于测试）
+- [x] 实现 Settings Dialog
+- [x] 允许用户修改 API Key、Base URL、Model Name
+- [x] 允许用户定义 System Prompt 模板（保存在 LocalStorage 暂用于测试）
 
 ---
 

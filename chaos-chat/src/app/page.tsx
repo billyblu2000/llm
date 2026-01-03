@@ -1,96 +1,163 @@
 "use client";
 
-import { useState } from "react";
-import { Sidebar, ChatSession } from "@/components/layout/sidebar";
+import { useState, useEffect } from "react";
+import { useChat, Message as AIMessage } from "ai/react";
+import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
-import { MessageList, Message } from "@/components/chat/message-list";
+import { MessageList } from "@/components/chat/message-list";
 import { ChatInput } from "@/components/chat/chat-input";
+import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { Toaster } from "@/components/ui/sonner";
+import { useSettingsStore } from "@/store/settings";
+import { useChatStore, ChatSession } from "@/store/chat";
+import { toast } from "sonner";
 
 const AVAILABLE_MODELS = [
-  "deepseek-chat",
-  "deepseek-coder",
+  "deepseek-ai/DeepSeek-V3",
+  "deepseek-ai/DeepSeek-R1",
   "Qwen/Qwen2.5-72B-Instruct",
-  "gpt-4o-mini",
+  "meta-llama/Llama-3.3-70B-Instruct",
 ];
 
 export default function Home() {
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [currentModel, setCurrentModel] = useState(AVAILABLE_MODELS[0]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isChaosMode, setIsChaosMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  const { apiKey, baseUrl, model, systemPrompt, isChaosMode, setModel, setIsChaosMode } =
+    useSettingsStore();
+  const {
+    sessions,
+    currentSessionId,
+    createSession,
+    deleteSession,
+    setCurrentSession,
+    getCurrentSession,
+    addMessage,
+    updateSessionTitle,
+  } = useChatStore();
+
+  const currentSession = getCurrentSession();
+
+  const {
+    messages,
+    isLoading,
+    append,
+    setMessages,
+    error,
+  } = useChat({
+    api: "/api/chat",
+    body: {
+      apiKey,
+      baseUrl,
+      model,
+      systemPrompt,
+      chaosMode: isChaosMode,
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Failed to send message");
+    },
+    onFinish: (message: AIMessage) => {
+      if (currentSessionId) {
+        addMessage(currentSessionId, {
+          role: message.role as "user" | "assistant",
+          content: message.content,
+        });
+      }
+    },
+  });
+
+  // Hydration fix
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Load messages when session changes
+  useEffect(() => {
+    if (currentSession) {
+      setMessages(
+        currentSession.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+        }))
+      );
+    } else {
+      setMessages([]);
+    }
+  }, [currentSessionId, setMessages]);
+
+  // Show error toast
+  useEffect(() => {
+    if (error) {
+      toast.error(error.message);
+    }
+  }, [error]);
 
   const handleNewChat = () => {
-    const newSession: ChatSession = {
-      id: Date.now().toString(),
-      title: "New Chat",
-      createdAt: new Date(),
-    };
-    setSessions((prev) => [newSession, ...prev]);
-    setCurrentSessionId(newSession.id);
+    createSession();
     setMessages([]);
   };
 
   const handleSelectSession = (id: string) => {
-    setCurrentSessionId(id);
-    // TODO: Load messages from storage
-    setMessages([]);
+    setCurrentSession(id);
   };
 
   const handleDeleteSession = (id: string) => {
-    setSessions((prev) => prev.filter((s) => s.id !== id));
+    deleteSession(id);
     if (currentSessionId === id) {
-      setCurrentSessionId(null);
       setMessages([]);
     }
   };
 
   const handleSendMessage = async (content: string) => {
-    if (!currentSessionId) {
-      handleNewChat();
+    if (!apiKey) {
+      toast.error("Please configure your API key in Settings");
+      setSettingsOpen(true);
+      return;
     }
 
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      role: "user",
-      content,
-    };
+    let sessionId = currentSessionId;
+    if (!sessionId) {
+      sessionId = createSession();
+    }
 
-    setMessages((prev) => [...prev, userMessage]);
-    setIsLoading(true);
+    // Add user message to store
+    addMessage(sessionId, { role: "user", content });
 
-    // Simulate AI response for now (will be replaced with actual API call)
-    setTimeout(() => {
-      const aiMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        role: "assistant",
-        content: isChaosMode 
-          ? "好的，混沌模式已开启。我将以更加自由的方式回应你的问题。请问你想了解什么？"
-          : "Hello! I'm ChaosChat. How can I help you today?",
-      };
-      setMessages((prev) => [...prev, aiMessage]);
-      setIsLoading(false);
+    // Update title on first message
+    const session = sessions.find((s) => s.id === sessionId);
+    if (session && session.messages.length === 0) {
+      updateSessionTitle(
+        sessionId,
+        content.slice(0, 30) + (content.length > 30 ? "..." : "")
+      );
+    }
 
-      // Update session title based on first message
-      if (messages.length === 0) {
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === currentSessionId
-              ? { ...s, title: content.slice(0, 30) + (content.length > 30 ? "..." : "") }
-              : s
-          )
-        );
-      }
-    }, 1000);
+    // Send to API
+    await append({ role: "user", content });
   };
+
+  if (!mounted) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-background">
+        <div className="animate-pulse text-muted-foreground">Loading...</div>
+      </div>
+    );
+  }
+
+  // Convert sessions for sidebar
+  const sidebarSessions: ChatSession[] = sessions.map((s) => ({
+    id: s.id,
+    title: s.title,
+    messages: s.messages,
+    createdAt: new Date(s.createdAt),
+    updatedAt: new Date(s.updatedAt),
+  }));
 
   return (
     <div className="h-screen flex">
       <Sidebar
-        sessions={sessions}
+        sessions={sidebarSessions}
         currentSessionId={currentSessionId}
         onNewChat={handleNewChat}
         onSelectSession={handleSelectSession}
@@ -99,13 +166,20 @@ export default function Home() {
 
       <main className="flex-1 flex flex-col min-w-0">
         <Header
-          currentModel={currentModel}
+          currentModel={model}
           availableModels={AVAILABLE_MODELS}
-          onModelChange={setCurrentModel}
+          onModelChange={setModel}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        <MessageList messages={messages} isLoading={isLoading} />
+        <MessageList
+          messages={messages.map((m: AIMessage) => ({
+            id: m.id,
+            role: m.role as "user" | "assistant" | "system",
+            content: m.content,
+          }))}
+          isLoading={isLoading}
+        />
 
         <ChatInput
           onSubmit={handleSendMessage}
@@ -115,6 +189,7 @@ export default function Home() {
         />
       </main>
 
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <Toaster position="top-right" />
     </div>
   );
