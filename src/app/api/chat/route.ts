@@ -47,6 +47,7 @@ export async function POST(req: Request) {
     const openai = createOpenAI({
       apiKey,
       baseURL: baseUrl || "https://api.siliconflow.cn/v1",
+      compatibility: "compatible", // Use /chat/completions instead of /responses
     });
 
     // Prepare system prompt based on chaos mode
