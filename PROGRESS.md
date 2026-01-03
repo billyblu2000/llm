@@ -118,19 +118,19 @@
 
 ### 5.1 System Prompt 管理 UI
 
-- [ ] 在设置中完成 Prompt 的 CRUD (增删改查)，并同步到 Supabase
-- [ ] 在对话页允许选择当前使用的 System Prompt
+- [x] 在设置中完成 Prompt 的 CRUD (增删改查)，并同步到 Supabase
+- [x] 在对话页允许选择当前使用的 System Prompt
 
 ### 5.2 体验优化
 
-- [ ] 添加"思考中"状态指示器
-- [ ] 自动滚动到底部 (Auto-scroll)
-- [ ] 代码块一键复制功能
-- [ ] 移动端适配 (Responsive Check)
+- [x] 添加"思考中"状态指示器
+- [x] 自动滚动到底部 (Auto-scroll)
+- [x] 代码块一键复制功能
+- [x] 移动端适配 (Responsive Check)
 
 ### 5.3 部署
 
-- [ ] 检查环境变量是否配置正确
-- [ ] Push 代码到 GitHub
+- [x] 检查环境变量是否配置正确
+- [x] Push 代码到 GitHub
 - [ ] 在 Vercel 导入项目并部署
 - [ ] 验证生产环境下的流式输出和数据库连接

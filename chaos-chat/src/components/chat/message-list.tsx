@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useEffect } from "react";
-import { User, Bot } from "lucide-react";
+import { useRef, useEffect, useState, useCallback } from "react";
+import { User, Bot, Copy, Check, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export interface Message {
@@ -25,14 +26,61 @@ function isChaosPrefix(content: string): boolean {
   return content.startsWith("好的，混沌模式已开启");
 }
 
+// Code block with copy button
+function CodeBlock({ children, className }: { children: React.ReactNode; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  const codeRef = useRef<HTMLElement>(null);
+
+  const handleCopy = useCallback(async () => {
+    if (codeRef.current) {
+      const text = codeRef.current.textContent || "";
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }, []);
+
+  return (
+    <div className="relative group">
+      <pre className="bg-zinc-900 rounded-md p-3 overflow-x-auto my-2">
+        <code ref={codeRef} className={className}>
+          {children}
+        </code>
+      </pre>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="absolute top-2 right-2 h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity bg-zinc-800 hover:bg-zinc-700"
+        onClick={handleCopy}
+      >
+        {copied ? (
+          <Check className="h-4 w-4 text-green-500" />
+        ) : (
+          <Copy className="h-4 w-4" />
+        )}
+      </Button>
+    </div>
+  );
+}
+
 export function MessageList({ messages, isLoading }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [autoScroll, setAutoScroll] = useState(true);
 
+  // Auto-scroll to bottom
   useEffect(() => {
-    if (scrollRef.current) {
+    if (autoScroll && scrollRef.current) {
       scrollRef.current.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, isLoading]);
+  }, [messages, isLoading, autoScroll]);
+
+  // Detect manual scroll
+  const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLDivElement;
+    const isAtBottom = target.scrollHeight - target.scrollTop - target.clientHeight < 100;
+    setAutoScroll(isAtBottom);
+  }, []);
 
   if (messages.length === 0 && !isLoading) {
     return (
@@ -53,8 +101,8 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
   }
 
   return (
-    <ScrollArea className="flex-1">
-      <div className="max-w-3xl mx-auto py-4 px-4 space-y-6">
+    <ScrollArea className="flex-1" onScrollCapture={handleScroll}>
+      <div ref={containerRef} className="max-w-3xl mx-auto py-4 px-4 space-y-6">
         {messages
           .filter((m) => m.role !== "system")
           .map((message) => {
@@ -112,11 +160,17 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
                           remarkPlugins={[remarkGfm]}
                           rehypePlugins={[rehypeHighlight]}
                           components={{
-                            pre: ({ children }) => (
-                              <pre className="bg-zinc-900 rounded-md p-3 overflow-x-auto my-2">
-                                {children}
-                              </pre>
-                            ),
+                            pre: ({ children }) => {
+                              // Extract code content for copy functionality
+                              const codeContent = children as React.ReactElement<{ className?: string; children?: React.ReactNode }>;
+                              const codeClassName = codeContent?.props?.className;
+                              const codeChildren = codeContent?.props?.children;
+                              return (
+                                <CodeBlock className={codeClassName}>
+                                  {codeChildren}
+                                </CodeBlock>
+                              );
+                            },
                             code: ({ className, children, ...props }) => {
                               const isInline = !className;
                               return isInline ? (
@@ -166,6 +220,8 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
               </div>
             );
           })}
+        
+        {/* Loading indicator */}
         {isLoading && (
           <div className="flex gap-3">
             <Avatar className="h-8 w-8 shrink-0">
@@ -174,16 +230,15 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
               </AvatarFallback>
             </Avatar>
             <div className="flex-1">
-              <div className="inline-block px-4 py-3 rounded-lg bg-secondary">
-                <div className="flex gap-1.5">
-                  <span className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" />
-                  <span className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce [animation-delay:0.15s]" />
-                  <span className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce [animation-delay:0.3s]" />
-                </div>
+              <div className="inline-flex items-center gap-2 px-4 py-3 rounded-lg bg-secondary">
+                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                <span className="text-sm text-muted-foreground">Thinking...</span>
               </div>
             </div>
           </div>
         )}
+        
+        {/* Scroll anchor */}
         <div ref={scrollRef} />
       </div>
     </ScrollArea>

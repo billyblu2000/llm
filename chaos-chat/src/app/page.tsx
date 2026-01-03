@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useChat, Message as AIMessage } from "ai/react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
-import { MessageList } from "@/components/chat/message-list";
+import { MessageList, Message as DisplayMessage } from "@/components/chat/message-list";
 import { ChatInput } from "@/components/chat/chat-input";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { Toaster } from "@/components/ui/sonner";
@@ -32,6 +31,9 @@ export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [cloudSessions, setCloudSessions] = useState<ChatSession[]>([]);
   const [currentCloudChatId, setCurrentCloudChatId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<DisplayMessage[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const { user, loading: authLoading } = useAuth();
   const { apiKey, baseUrl, model, systemPrompt, isChaosMode, setModel, setIsChaosMode } =
@@ -51,56 +53,6 @@ export default function Home() {
   const isAuthenticated = !!user;
   const sessions = isAuthenticated ? cloudSessions : localSessions;
   const currentSessionId = isAuthenticated ? currentCloudChatId : localCurrentSessionId;
-
-  const {
-    messages,
-    isLoading,
-    append,
-    setMessages,
-    error,
-  } = useChat({
-    api: "/api/chat",
-    body: {
-      apiKey,
-      baseUrl,
-      model,
-      systemPrompt,
-      chaosMode: isChaosMode,
-    },
-    onError: (err: Error) => {
-      toast.error(err.message || "Failed to send message");
-    },
-    onFinish: async (message: AIMessage) => {
-      if (isAuthenticated && currentCloudChatId) {
-        // Sync to Supabase
-        const currentChat = cloudSessions.find((s) => s.id === currentCloudChatId);
-        if (currentChat) {
-          const updatedMessages = [
-            ...currentChat.messages,
-            {
-              id: Date.now().toString(),
-              role: message.role as "user" | "assistant",
-              content: message.content,
-              createdAt: new Date(),
-            },
-          ];
-          await updateChat(currentCloudChatId, {
-            messages: updatedMessages.map((m) => ({
-              ...m,
-              createdAt: m.createdAt.toISOString(),
-            })),
-          });
-          // Refresh cloud sessions
-          loadCloudSessions();
-        }
-      } else if (!isAuthenticated && localCurrentSessionId) {
-        addLocalMessage(localCurrentSessionId, {
-          role: message.role as "user" | "assistant",
-          content: message.content,
-        });
-      }
-    },
-  });
 
   // Load cloud sessions
   const loadCloudSessions = useCallback(async () => {
@@ -160,14 +112,7 @@ export default function Home() {
         setMessages([]);
       }
     }
-  }, [currentSessionId, isAuthenticated, cloudSessions, currentCloudChatId, setMessages, getLocalCurrentSession]);
-
-  // Show error toast
-  useEffect(() => {
-    if (error) {
-      toast.error(error.message);
-    }
-  }, [error]);
+  }, [currentSessionId, isAuthenticated, cloudSessions, currentCloudChatId, getLocalCurrentSession]);
 
   const handleNewChat = async () => {
     if (isAuthenticated) {
@@ -215,56 +160,34 @@ export default function Home() {
 
     let sessionId = currentSessionId;
 
+    // Create session if needed
     if (isAuthenticated) {
       if (!sessionId) {
         const newChat = await createChat(
           content.slice(0, 30) + (content.length > 30 ? "..." : ""),
-          [
-            {
-              id: Date.now().toString(),
-              role: "user",
-              content,
-              createdAt: new Date().toISOString(),
-            },
-          ]
+          []
         );
         if (newChat) {
           sessionId = newChat.id;
           setCurrentCloudChatId(newChat.id);
-          await loadCloudSessions();
-        }
-      } else {
-        // Add user message to cloud
-        const currentChat = cloudSessions.find((s) => s.id === sessionId);
-        if (currentChat) {
-          const updatedMessages = [
-            ...currentChat.messages,
-            {
-              id: Date.now().toString(),
-              role: "user" as const,
-              content,
-              createdAt: new Date(),
-            },
-          ];
-          await updateChat(sessionId, {
-            messages: updatedMessages.map((m) => ({
-              ...m,
-              createdAt: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt,
-            })),
-            title:
-              currentChat.messages.length === 0
-                ? content.slice(0, 30) + (content.length > 30 ? "..." : "")
-                : currentChat.title,
-          });
-          await loadCloudSessions();
         }
       }
     } else {
       if (!sessionId) {
         sessionId = createLocalSession();
       }
-      addLocalMessage(sessionId, { role: "user", content });
+    }
 
+    // Add user message to UI
+    const userMessage: DisplayMessage = {
+      id: Date.now().toString(),
+      role: "user",
+      content,
+    };
+    setMessages((prev) => [...prev, userMessage]);
+
+    // Update session title on first message
+    if (!isAuthenticated && sessionId) {
       const session = localSessions.find((s) => s.id === sessionId);
       if (session && session.messages.length === 0) {
         updateLocalSessionTitle(
@@ -272,10 +195,105 @@ export default function Home() {
           content.slice(0, 30) + (content.length > 30 ? "..." : "")
         );
       }
+      addLocalMessage(sessionId, { role: "user", content });
     }
 
-    // Send to API
-    await append({ role: "user", content });
+    // Start streaming
+    setIsLoading(true);
+    abortControllerRef.current = new AbortController();
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: [...messages, userMessage].map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+          apiKey,
+          baseUrl,
+          model,
+          systemPrompt,
+          chaosMode: isChaosMode,
+        }),
+        signal: abortControllerRef.current.signal,
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || "Failed to send message");
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("No response body");
+
+      const decoder = new TextDecoder();
+      let assistantContent = "";
+      const assistantId = (Date.now() + 1).toString();
+
+      // Add empty assistant message
+      setMessages((prev) => [
+        ...prev,
+        { id: assistantId, role: "assistant", content: "" },
+      ]);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value);
+        assistantContent += chunk;
+
+        // Update assistant message
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId ? { ...m, content: assistantContent } : m
+          )
+        );
+      }
+
+      // Save to storage
+      if (isAuthenticated && sessionId) {
+        const currentChat = cloudSessions.find((s) => s.id === sessionId);
+        const newMessages = [
+          ...(currentChat?.messages || []),
+          {
+            id: userMessage.id,
+            role: "user" as const,
+            content,
+            createdAt: new Date(),
+          },
+          {
+            id: assistantId,
+            role: "assistant" as const,
+            content: assistantContent,
+            createdAt: new Date(),
+          },
+        ];
+        await updateChat(sessionId, {
+          messages: newMessages.map((m) => ({
+            ...m,
+            createdAt: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt,
+          })),
+        });
+        await loadCloudSessions();
+      } else if (sessionId) {
+        addLocalMessage(sessionId, {
+          role: "assistant",
+          content: assistantContent,
+        });
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name !== "AbortError") {
+        toast.error(error.message);
+        // Remove the empty assistant message on error
+        setMessages((prev) => prev.filter((m) => m.content !== ""));
+      }
+    } finally {
+      setIsLoading(false);
+      abortControllerRef.current = null;
+    }
   };
 
   if (!mounted || authLoading) {
@@ -306,14 +324,7 @@ export default function Home() {
           user={user}
         />
 
-        <MessageList
-          messages={messages.map((m: AIMessage) => ({
-            id: m.id,
-            role: m.role as "user" | "assistant" | "system",
-            content: m.content,
-          }))}
-          isLoading={isLoading}
-        />
+        <MessageList messages={messages} isLoading={isLoading} />
 
         <ChatInput
           onSubmit={handleSendMessage}
