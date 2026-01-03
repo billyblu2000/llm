@@ -88,27 +88,27 @@
 
 ### 4.1 Supabase 初始化
 
-- [ ] 在 Supabase 后台创建项目
-- [ ] 获取 `NEXT_PUBLIC_SUPABASE_URL` 和 `ANON_KEY`
-- [ ] 安装 `@supabase/ssr` 和 `@supabase/supabase-js`
+- [x] 在 Supabase 后台创建项目
+- [x] 获取 `NEXT_PUBLIC_SUPABASE_URL` 和 `ANON_KEY`
+- [x] 安装 `@supabase/ssr` 和 `@supabase/supabase-js`
 
 ### 4.2 认证功能 (Auth)
 
-- [ ] 创建登录/注册页面 (`/login`)
-- [ ] 实现 Email/Password 登录逻辑
-- [ ] 添加 Middleware 保护主界面路由
+- [x] 创建登录/注册页面 (`/login`)
+- [x] 实现 Email/Password 登录逻辑
+- [x] 添加 Middleware 保护主界面路由
 
 ### 4.3 数据库设计与建表
 
-- [ ] 创建表 `chats` (`id`, `user_id`, `title`, `messages` JSONB)
-- [ ] 创建表 `prompts` (`id`, `user_id`, `title`, `content`)
-- [ ] 配置 RLS (Row Level Security) 策略，确保用户只能读写自己的数据
+- [x] 创建表 `chats` (`id`, `user_id`, `title`, `messages` JSONB)
+- [x] 创建表 `prompts` (`id`, `user_id`, `title`, `content`)
+- [x] 配置 RLS (Row Level Security) 策略，确保用户只能读写自己的数据
 
 ### 4.4 聊天记录同步
 
-- [ ] 修改前端：当 `onFinish` (对话结束) 时，将完整对话保存/更新到 Supabase
-- [ ] 修改侧边栏：加载 Supabase 中的历史会话列表
-- [ ] 实现点击历史记录切换对话上下文
+- [x] 修改前端：当 `onFinish` (对话结束) 时，将完整对话保存/更新到 Supabase
+- [x] 修改侧边栏：加载 Supabase 中的历史会话列表
+- [x] 实现点击历史记录切换对话上下文
 
 ---
 

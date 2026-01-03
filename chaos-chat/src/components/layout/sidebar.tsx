@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, MessageSquare, Trash2, Menu, X } from "lucide-react";
+import { Plus, MessageSquare, Trash2, Menu, X, LogIn, Cloud, HardDrive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { ChatSession } from "@/store/chat";
+import { User } from "@supabase/supabase-js";
+import Link from "next/link";
 
 interface SidebarProps {
   sessions: ChatSession[];
@@ -13,6 +15,7 @@ interface SidebarProps {
   onNewChat: () => void;
   onSelectSession: (id: string) => void;
   onDeleteSession: (id: string) => void;
+  user?: User | null;
 }
 
 export function Sidebar({
@@ -21,6 +24,7 @@ export function Sidebar({
   onNewChat,
   onSelectSession,
   onDeleteSession,
+  user,
 }: SidebarProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -66,6 +70,23 @@ export function Sidebar({
           </Button>
         </div>
 
+        {/* Storage indicator */}
+        <div className="px-4 py-2 border-b border-border">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {user ? (
+              <>
+                <Cloud className="h-3 w-3 text-green-500" />
+                <span>Cloud Sync</span>
+              </>
+            ) : (
+              <>
+                <HardDrive className="h-3 w-3 text-yellow-500" />
+                <span>Local Storage</span>
+              </>
+            )}
+          </div>
+        </div>
+
         {/* Chat History */}
         <ScrollArea className="flex-1">
           <div className="p-2 space-y-1">
@@ -108,7 +129,15 @@ export function Sidebar({
         </ScrollArea>
 
         {/* Footer */}
-        <div className="p-4 border-t border-border">
+        <div className="p-4 border-t border-border space-y-2">
+          {!user && (
+            <Link href="/login">
+              <Button variant="outline" className="w-full justify-start gap-2" size="sm">
+                <LogIn className="h-4 w-4" />
+                Sign in to sync
+              </Button>
+            </Link>
+          )}
           <p className="text-xs text-muted-foreground text-center">
             ChaosChat v1.0
           </p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useChat, Message as AIMessage } from "ai/react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
@@ -9,7 +9,15 @@ import { ChatInput } from "@/components/chat/chat-input";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { Toaster } from "@/components/ui/sonner";
 import { useSettingsStore } from "@/store/settings";
-import { useChatStore, ChatSession } from "@/store/chat";
+import { useChatStore, ChatSession, Message } from "@/store/chat";
+import { useAuth } from "@/hooks/use-auth";
+import {
+  getChats,
+  createChat,
+  updateChat,
+  deleteChat,
+  DbChat,
+} from "@/lib/supabase/database";
 import { toast } from "sonner";
 
 const AVAILABLE_MODELS = [
@@ -22,21 +30,27 @@ const AVAILABLE_MODELS = [
 export default function Home() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [cloudSessions, setCloudSessions] = useState<ChatSession[]>([]);
+  const [currentCloudChatId, setCurrentCloudChatId] = useState<string | null>(null);
 
+  const { user, loading: authLoading } = useAuth();
   const { apiKey, baseUrl, model, systemPrompt, isChaosMode, setModel, setIsChaosMode } =
     useSettingsStore();
   const {
-    sessions,
-    currentSessionId,
-    createSession,
-    deleteSession,
-    setCurrentSession,
-    getCurrentSession,
-    addMessage,
-    updateSessionTitle,
+    sessions: localSessions,
+    currentSessionId: localCurrentSessionId,
+    createSession: createLocalSession,
+    deleteSession: deleteLocalSession,
+    setCurrentSession: setLocalCurrentSession,
+    getCurrentSession: getLocalCurrentSession,
+    addMessage: addLocalMessage,
+    updateSessionTitle: updateLocalSessionTitle,
   } = useChatStore();
 
-  const currentSession = getCurrentSession();
+  // Use cloud or local sessions based on auth state
+  const isAuthenticated = !!user;
+  const sessions = isAuthenticated ? cloudSessions : localSessions;
+  const currentSessionId = isAuthenticated ? currentCloudChatId : localCurrentSessionId;
 
   const {
     messages,
@@ -56,9 +70,31 @@ export default function Home() {
     onError: (err: Error) => {
       toast.error(err.message || "Failed to send message");
     },
-    onFinish: (message: AIMessage) => {
-      if (currentSessionId) {
-        addMessage(currentSessionId, {
+    onFinish: async (message: AIMessage) => {
+      if (isAuthenticated && currentCloudChatId) {
+        // Sync to Supabase
+        const currentChat = cloudSessions.find((s) => s.id === currentCloudChatId);
+        if (currentChat) {
+          const updatedMessages = [
+            ...currentChat.messages,
+            {
+              id: Date.now().toString(),
+              role: message.role as "user" | "assistant",
+              content: message.content,
+              createdAt: new Date(),
+            },
+          ];
+          await updateChat(currentCloudChatId, {
+            messages: updatedMessages.map((m) => ({
+              ...m,
+              createdAt: m.createdAt.toISOString(),
+            })),
+          });
+          // Refresh cloud sessions
+          loadCloudSessions();
+        }
+      } else if (!isAuthenticated && localCurrentSessionId) {
+        addLocalMessage(localCurrentSessionId, {
           role: message.role as "user" | "assistant",
           content: message.content,
         });
@@ -66,25 +102,65 @@ export default function Home() {
     },
   });
 
+  // Load cloud sessions
+  const loadCloudSessions = useCallback(async () => {
+    if (!user) return;
+    const chats = await getChats();
+    const converted: ChatSession[] = chats.map((chat: DbChat) => ({
+      id: chat.id,
+      title: chat.title,
+      messages: chat.messages.map((m) => ({
+        ...m,
+        createdAt: new Date(m.createdAt),
+      })),
+      createdAt: new Date(chat.created_at),
+      updatedAt: new Date(chat.updated_at),
+    }));
+    setCloudSessions(converted);
+  }, [user]);
+
   // Hydration fix
   useEffect(() => {
     setMounted(true);
   }, []);
 
+  // Load cloud sessions when authenticated
+  useEffect(() => {
+    if (user && !authLoading) {
+      loadCloudSessions();
+    }
+  }, [user, authLoading, loadCloudSessions]);
+
   // Load messages when session changes
   useEffect(() => {
-    if (currentSession) {
-      setMessages(
-        currentSession.messages.map((m) => ({
-          id: m.id,
-          role: m.role,
-          content: m.content,
-        }))
-      );
+    if (isAuthenticated) {
+      const currentChat = cloudSessions.find((s) => s.id === currentCloudChatId);
+      if (currentChat) {
+        setMessages(
+          currentChat.messages.map((m: Message) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+          }))
+        );
+      } else {
+        setMessages([]);
+      }
     } else {
-      setMessages([]);
+      const localSession = getLocalCurrentSession();
+      if (localSession) {
+        setMessages(
+          localSession.messages.map((m: Message) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+          }))
+        );
+      } else {
+        setMessages([]);
+      }
     }
-  }, [currentSessionId, setMessages]);
+  }, [currentSessionId, isAuthenticated, cloudSessions, currentCloudChatId, setMessages, getLocalCurrentSession]);
 
   // Show error toast
   useEffect(() => {
@@ -93,19 +169,40 @@ export default function Home() {
     }
   }, [error]);
 
-  const handleNewChat = () => {
-    createSession();
+  const handleNewChat = async () => {
+    if (isAuthenticated) {
+      const newChat = await createChat("New Chat", []);
+      if (newChat) {
+        setCurrentCloudChatId(newChat.id);
+        await loadCloudSessions();
+      }
+    } else {
+      createLocalSession();
+    }
     setMessages([]);
   };
 
   const handleSelectSession = (id: string) => {
-    setCurrentSession(id);
+    if (isAuthenticated) {
+      setCurrentCloudChatId(id);
+    } else {
+      setLocalCurrentSession(id);
+    }
   };
 
-  const handleDeleteSession = (id: string) => {
-    deleteSession(id);
-    if (currentSessionId === id) {
-      setMessages([]);
+  const handleDeleteSession = async (id: string) => {
+    if (isAuthenticated) {
+      await deleteChat(id);
+      if (currentCloudChatId === id) {
+        setCurrentCloudChatId(null);
+        setMessages([]);
+      }
+      await loadCloudSessions();
+    } else {
+      deleteLocalSession(id);
+      if (localCurrentSessionId === id) {
+        setMessages([]);
+      }
     }
   };
 
@@ -117,27 +214,71 @@ export default function Home() {
     }
 
     let sessionId = currentSessionId;
-    if (!sessionId) {
-      sessionId = createSession();
-    }
 
-    // Add user message to store
-    addMessage(sessionId, { role: "user", content });
+    if (isAuthenticated) {
+      if (!sessionId) {
+        const newChat = await createChat(
+          content.slice(0, 30) + (content.length > 30 ? "..." : ""),
+          [
+            {
+              id: Date.now().toString(),
+              role: "user",
+              content,
+              createdAt: new Date().toISOString(),
+            },
+          ]
+        );
+        if (newChat) {
+          sessionId = newChat.id;
+          setCurrentCloudChatId(newChat.id);
+          await loadCloudSessions();
+        }
+      } else {
+        // Add user message to cloud
+        const currentChat = cloudSessions.find((s) => s.id === sessionId);
+        if (currentChat) {
+          const updatedMessages = [
+            ...currentChat.messages,
+            {
+              id: Date.now().toString(),
+              role: "user" as const,
+              content,
+              createdAt: new Date(),
+            },
+          ];
+          await updateChat(sessionId, {
+            messages: updatedMessages.map((m) => ({
+              ...m,
+              createdAt: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt,
+            })),
+            title:
+              currentChat.messages.length === 0
+                ? content.slice(0, 30) + (content.length > 30 ? "..." : "")
+                : currentChat.title,
+          });
+          await loadCloudSessions();
+        }
+      }
+    } else {
+      if (!sessionId) {
+        sessionId = createLocalSession();
+      }
+      addLocalMessage(sessionId, { role: "user", content });
 
-    // Update title on first message
-    const session = sessions.find((s) => s.id === sessionId);
-    if (session && session.messages.length === 0) {
-      updateSessionTitle(
-        sessionId,
-        content.slice(0, 30) + (content.length > 30 ? "..." : "")
-      );
+      const session = localSessions.find((s) => s.id === sessionId);
+      if (session && session.messages.length === 0) {
+        updateLocalSessionTitle(
+          sessionId,
+          content.slice(0, 30) + (content.length > 30 ? "..." : "")
+        );
+      }
     }
 
     // Send to API
     await append({ role: "user", content });
   };
 
-  if (!mounted) {
+  if (!mounted || authLoading) {
     return (
       <div className="h-screen flex items-center justify-center bg-background">
         <div className="animate-pulse text-muted-foreground">Loading...</div>
@@ -145,23 +286,15 @@ export default function Home() {
     );
   }
 
-  // Convert sessions for sidebar
-  const sidebarSessions: ChatSession[] = sessions.map((s) => ({
-    id: s.id,
-    title: s.title,
-    messages: s.messages,
-    createdAt: new Date(s.createdAt),
-    updatedAt: new Date(s.updatedAt),
-  }));
-
   return (
     <div className="h-screen flex">
       <Sidebar
-        sessions={sidebarSessions}
+        sessions={sessions}
         currentSessionId={currentSessionId}
         onNewChat={handleNewChat}
         onSelectSession={handleSelectSession}
         onDeleteSession={handleDeleteSession}
+        user={user}
       />
 
       <main className="flex-1 flex flex-col min-w-0">
@@ -170,6 +303,7 @@ export default function Home() {
           availableModels={AVAILABLE_MODELS}
           onModelChange={setModel}
           onOpenSettings={() => setSettingsOpen(true)}
+          user={user}
         />
 
         <MessageList

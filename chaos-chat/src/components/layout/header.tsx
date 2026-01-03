@@ -1,19 +1,25 @@
 "use client";
 
-import { Settings, ChevronDown } from "lucide-react";
+import { Settings, ChevronDown, LogOut, User as UserIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { User } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/client";
+import { useRouter } from "next/navigation";
 
 interface HeaderProps {
   currentModel: string;
   availableModels: string[];
   onModelChange: (model: string) => void;
   onOpenSettings: () => void;
+  user?: User | null;
 }
 
 export function Header({
@@ -21,40 +27,75 @@ export function Header({
   availableModels,
   onModelChange,
   onOpenSettings,
+  user,
 }: HeaderProps) {
-  return (
-    <header className="h-14 border-b border-border flex items-center justify-between px-4 md:px-6 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="flex items-center gap-4 md:ml-0 ml-10">
-        <h1 className="text-lg font-semibold tracking-tight">ChaosChat</h1>
-      </div>
+  const router = useRouter();
+  const supabase = createClient();
 
-      <div className="flex items-center gap-2">
-        {/* Model Selector */}
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    router.refresh();
+  };
+
+  return (
+    <header className="h-14 border-b border-border flex items-center justify-between px-4 md:px-6">
+      <div className="flex items-center gap-4 md:ml-0 ml-12">
+        <h1 className="text-lg font-semibold tracking-tight">ChaosChat</h1>
+
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="gap-1">
-              <span className="hidden sm:inline">{currentModel}</span>
-              <span className="sm:hidden">Model</span>
-              <ChevronDown className="h-3 w-3" />
+            <Button variant="ghost" className="gap-2 text-sm">
+              {currentModel.split("/").pop()}
+              <ChevronDown className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {availableModels.map((model) => (
+          <DropdownMenuContent align="start">
+            {availableModels.map((m) => (
               <DropdownMenuItem
-                key={model}
-                onClick={() => onModelChange(model)}
-                className={currentModel === model ? "bg-accent" : ""}
+                key={m}
+                onClick={() => onModelChange(m)}
+                className={currentModel === m ? "bg-accent" : ""}
               >
-                {model}
+                {m.split("/").pop()}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+      </div>
 
-        {/* Settings Button */}
+      <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" onClick={onOpenSettings}>
-          <Settings className="h-4 w-4" />
+          <Settings className="h-5 w-5" />
         </Button>
+
+        {user ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="rounded-full">
+                <Avatar className="h-8 w-8">
+                  <AvatarFallback className="bg-primary text-primary-foreground text-sm">
+                    {user.email?.charAt(0).toUpperCase() || "U"}
+                  </AvatarFallback>
+                </Avatar>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <div className="px-2 py-1.5">
+                <p className="text-sm font-medium">{user.email}</p>
+                <p className="text-xs text-muted-foreground">Signed in</p>
+              </div>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handleSignOut}>
+                <LogOut className="h-4 w-4 mr-2" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button variant="ghost" size="icon" onClick={() => router.push("/login")}>
+            <UserIcon className="h-5 w-5" />
+          </Button>
+        )}
       </div>
     </header>
   );
