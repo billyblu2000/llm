@@ -20,6 +20,11 @@ interface MessageListProps {
   isLoading?: boolean;
 }
 
+// Check if content starts with chaos mode acknowledgment
+function isChaosPrefix(content: string): boolean {
+  return content.startsWith("好的，混沌模式已开启");
+}
+
 export function MessageList({ messages, isLoading }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -52,102 +57,115 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
       <div className="max-w-3xl mx-auto py-4 px-4 space-y-6">
         {messages
           .filter((m) => m.role !== "system")
-          .map((message) => (
-            <div
-              key={message.id}
-              className={cn(
-                "flex gap-3",
-                message.role === "user" ? "flex-row-reverse" : "flex-row"
-              )}
-            >
-              <Avatar className="h-8 w-8 shrink-0">
-                <AvatarFallback
-                  className={cn(
-                    message.role === "user"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-secondary-foreground"
-                  )}
-                >
-                  {message.role === "user" ? (
-                    <User className="h-4 w-4" />
-                  ) : (
-                    <Bot className="h-4 w-4" />
-                  )}
-                </AvatarFallback>
-              </Avatar>
+          .map((message) => {
+            const hasChaosPrefix = message.role === "assistant" && isChaosPrefix(message.content);
+            
+            return (
               <div
+                key={message.id}
                 className={cn(
-                  "flex-1 space-y-2 overflow-hidden",
-                  message.role === "user" ? "text-right" : "text-left"
+                  "flex gap-3",
+                  message.role === "user" ? "flex-row-reverse" : "flex-row"
                 )}
               >
+                <Avatar className="h-8 w-8 shrink-0">
+                  <AvatarFallback
+                    className={cn(
+                      message.role === "user"
+                        ? "bg-primary text-primary-foreground"
+                        : hasChaosPrefix
+                        ? "bg-gradient-to-br from-red-600 to-purple-600 text-white"
+                        : "bg-secondary text-secondary-foreground"
+                    )}
+                  >
+                    {message.role === "user" ? (
+                      <User className="h-4 w-4" />
+                    ) : (
+                      <Bot className="h-4 w-4" />
+                    )}
+                  </AvatarFallback>
+                </Avatar>
                 <div
                   className={cn(
-                    "inline-block px-4 py-2 rounded-lg max-w-[85%] text-left",
-                    message.role === "user"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-secondary-foreground"
+                    "flex-1 space-y-2 overflow-hidden",
+                    message.role === "user" ? "text-right" : "text-left"
                   )}
                 >
-                  {message.role === "assistant" ? (
-                    <div className="prose prose-invert prose-sm max-w-none">
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        rehypePlugins={[rehypeHighlight]}
-                        components={{
-                          pre: ({ children }) => (
-                            <pre className="bg-zinc-900 rounded-md p-3 overflow-x-auto my-2">
-                              {children}
-                            </pre>
-                          ),
-                          code: ({ className, children, ...props }) => {
-                            const isInline = !className;
-                            return isInline ? (
-                              <code
-                                className="bg-zinc-800 px-1 py-0.5 rounded text-sm"
-                                {...props}
+                  <div
+                    className={cn(
+                      "inline-block px-4 py-2 rounded-lg max-w-[85%] text-left",
+                      message.role === "user"
+                        ? "bg-primary text-primary-foreground"
+                        : hasChaosPrefix
+                        ? "bg-gradient-to-br from-red-950/50 to-purple-950/50 border border-red-500/30 text-secondary-foreground"
+                        : "bg-secondary text-secondary-foreground"
+                    )}
+                  >
+                    {message.role === "assistant" ? (
+                      <div className="prose prose-invert prose-sm max-w-none">
+                        {hasChaosPrefix && (
+                          <span className="text-red-400 text-xs font-medium block mb-2">
+                            Chaos Mode Response
+                          </span>
+                        )}
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          rehypePlugins={[rehypeHighlight]}
+                          components={{
+                            pre: ({ children }) => (
+                              <pre className="bg-zinc-900 rounded-md p-3 overflow-x-auto my-2">
+                                {children}
+                              </pre>
+                            ),
+                            code: ({ className, children, ...props }) => {
+                              const isInline = !className;
+                              return isInline ? (
+                                <code
+                                  className="bg-zinc-800 px-1 py-0.5 rounded text-sm"
+                                  {...props}
+                                >
+                                  {children}
+                                </code>
+                              ) : (
+                                <code className={className} {...props}>
+                                  {children}
+                                </code>
+                              );
+                            },
+                            p: ({ children }) => (
+                              <p className="mb-2 last:mb-0">{children}</p>
+                            ),
+                            ul: ({ children }) => (
+                              <ul className="list-disc pl-4 mb-2">{children}</ul>
+                            ),
+                            ol: ({ children }) => (
+                              <ol className="list-decimal pl-4 mb-2">{children}</ol>
+                            ),
+                            a: ({ href, children }) => (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-400 hover:underline"
                               >
                                 {children}
-                              </code>
-                            ) : (
-                              <code className={className} {...props}>
-                                {children}
-                              </code>
-                            );
-                          },
-                          p: ({ children }) => (
-                            <p className="mb-2 last:mb-0">{children}</p>
-                          ),
-                          ul: ({ children }) => (
-                            <ul className="list-disc pl-4 mb-2">{children}</ul>
-                          ),
-                          ol: ({ children }) => (
-                            <ol className="list-decimal pl-4 mb-2">{children}</ol>
-                          ),
-                          a: ({ href, children }) => (
-                            <a
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-blue-400 hover:underline"
-                            >
-                              {children}
-                            </a>
-                          ),
-                        }}
-                      >
+                              </a>
+                            ),
+                          }}
+                        >
+                          {message.content}
+                        </ReactMarkdown>
+                      </div>
+                    ) : (
+                      <p className="text-sm whitespace-pre-wrap break-words">
                         {message.content}
-                      </ReactMarkdown>
-                    </div>
-                  ) : (
-                    <p className="text-sm whitespace-pre-wrap break-words">
-                      {message.content}
-                    </p>
-                  )}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         {isLoading && (
           <div className="flex gap-3">
             <Avatar className="h-8 w-8 shrink-0">
